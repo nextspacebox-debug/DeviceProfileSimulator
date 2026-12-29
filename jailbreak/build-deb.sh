@@ -85,7 +85,9 @@ cat > "$ROOT/DEBIAN/prerm" <<'EOF'
 #!/var/jb/bin/sh
 if [ "$1" = "remove" ]; then
   /var/jb/usr/bin/uicache -u /var/jb/Applications/DeviceProfileSimulator.app || true
-  rm -f /var/jb/var/mobile/Library/Preferences/com.binhgold.deviceprofile.display.plist
+  for dir in /var/jb/var/mobile/Library/Preferences /var/mobile/Library/Preferences; do
+    rm -f "$dir/com.binhgold.deviceprofile.display.plist" "$dir/com.binhgold.deviceprofile.status.plist"
+  done
   /var/jb/usr/bin/killall Preferences 2>/dev/null || true
 fi
 exit 0
