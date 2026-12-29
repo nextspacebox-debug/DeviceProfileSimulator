@@ -44,7 +44,6 @@ jobs:
       - name: Build rootless deb
         run: |
           set -euo pipefail
-          command -v dpkg-deb || brew install dpkg
           bash jailbreak/build-deb.sh Payload/DeviceProfileSimulator.app DeviceProfileSimulator-rootless.deb
 
       - name: Publish release
