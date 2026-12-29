@@ -99,6 +99,40 @@ chmod 755 "$ROOT/DEBIAN/postinst" "$ROOT/DEBIAN/prerm" "$APP/DeviceProfileSimula
 lipo "$TWEAKS/SettingsDisplay.dylib" -verify_arch arm64 arm64e
 codesign --verify --strict "$APP"
 codesign -d --entitlements - "$APP"
-dpkg-deb --root-owner-group -Zgzip -b "$ROOT" "$OUTPUT"
-dpkg-deb -I "$OUTPUT"
-dpkg-deb -c "$OUTPUT"
+
+# Đóng gói bằng Python có sẵn, không cần cài dpkg.
+python3 - "$ROOT" "$OUTPUT" <<'EOF'
+import io, sys, tarfile
+
+root, output = sys.argv[1:]
+
+def owned_by_root(item):
+    item.uid = item.gid = 0
+    item.uname = item.gname = "root"
+    return item
+
+def without_control(item):
+    if item.name == "./DEBIAN" or item.name.startswith("./DEBIAN/"):
+        return None
+    return owned_by_root(item)
+
+def pack(folder, item_filter):
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz", format=tarfile.GNU_FORMAT) as archive:
+        archive.add(folder, arcname=".", filter=item_filter)
+    return buffer.getvalue()
+
+members = [
+    ("debian-binary", b"2.0\n"),
+    ("control.tar.gz", pack(root + "/DEBIAN", owned_by_root)),
+    ("data.tar.gz", pack(root, without_control)),
+]
+with open(output, "wb") as deb:
+    deb.write(b"!<arch>\n")
+    for name, data in members:
+        header = f"{name:<16}{0:<12}{0:<6}{0:<6}{'100644':<8}{len(data):<10}"
+        deb.write(header.encode() + bytes([96, 10]) + data)
+        if len(data) % 2:
+            deb.write(b"\n")
+EOF
+ar -t "$OUTPUT"
