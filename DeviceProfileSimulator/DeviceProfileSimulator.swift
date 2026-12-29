@@ -235,6 +235,53 @@ struct SettingsDisplay: Codable, Equatable {
     }
 }
 
+/// Tạo thông tin hiển thị ngẫu nhiên nhưng hợp lý với nhau.
+enum RandomDisplay {
+    private static let owners = [
+        "An", "Bảo", "Chi", "Dũng", "Giang", "Hà", "Khánh", "Lan", "Linh", "Long",
+        "Mai", "Minh", "Nam", "Ngọc", "Phúc", "Quân", "Sơn", "Thảo", "Trang", "Tú"
+    ]
+
+    private static let versions = [
+        "16.0", "16.1", "16.2", "16.3", "16.3.1", "16.4", "16.4.1", "16.5", "16.5.1", "16.6", "16.6.1",
+        "17.0", "17.0.3", "17.1", "17.1.1", "17.1.2", "17.2", "17.2.1", "17.3", "17.3.1", "17.4", "17.4.1",
+        "17.5", "17.5.1", "17.6", "17.6.1", "18.0", "18.0.1", "18.1", "18.1.1", "18.2", "18.2.1",
+        "18.3", "18.3.1", "18.3.2", "18.4", "18.4.1", "18.5"
+    ]
+
+    /// Các dòng máy và iOS thấp nhất của chúng.
+    private static let models: [(name: String, minimum: String)] = [
+        ("iPhone XR", "16.0"), ("iPhone XS", "16.0"), ("iPhone XS Max", "16.0"),
+        ("iPhone 11", "16.0"), ("iPhone 11 Pro", "16.0"), ("iPhone 11 Pro Max", "16.0"),
+        ("iPhone 12 mini", "16.0"), ("iPhone 12", "16.0"), ("iPhone 12 Pro", "16.0"), ("iPhone 12 Pro Max", "16.0"),
+        ("iPhone 13 mini", "16.0"), ("iPhone 13", "16.0"), ("iPhone 13 Pro", "16.0"), ("iPhone 13 Pro Max", "16.0"),
+        ("iPhone 14", "16.0"), ("iPhone 14 Plus", "16.0"), ("iPhone 14 Pro", "16.0"), ("iPhone 14 Pro Max", "16.0"),
+        ("iPhone 15", "17.0"), ("iPhone 15 Plus", "17.0"), ("iPhone 15 Pro", "17.0"), ("iPhone 15 Pro Max", "17.0"),
+        ("iPhone 16", "18.0"), ("iPhone 16 Plus", "18.0"), ("iPhone 16 Pro", "18.0"), ("iPhone 16 Pro Max", "18.0")
+    ]
+
+    private static func isAtMost(_ version: String, _ limit: String) -> Bool {
+        version.compare(limit, options: .numeric) != .orderedDescending
+    }
+
+    /// Phiên bản không vượt quá iOS thật để app khác không gọi tính năng máy chưa có.
+    static func fill(_ display: SettingsDisplay, realVersion: String) -> SettingsDisplay {
+        var result = display
+        let version = versions
+            .filter { isAtMost($0, realVersion) && $0 != realVersion && $0 != display.systemVersion }
+            .randomElement() ?? realVersion
+        result.systemVersion = version
+        result.modelName = models
+            .filter { isAtMost($0.minimum, version) && $0.name != display.modelName }
+            .randomElement()?.name ?? display.modelName
+        result.deviceName = owners
+            .map { "iPhone của \($0)" }
+            .filter { $0 != display.deviceName }
+            .randomElement() ?? display.deviceName
+        return result
+    }
+}
+
 struct InstalledApp: Identifiable {
     let id: String
     let name: String
@@ -458,6 +505,11 @@ struct ContentView: View {
                 }
 
                 Section {
+                    Button {
+                        display = RandomDisplay.fill(display, realVersion: UIDevice.current.systemVersion)
+                    } label: {
+                        Label("Điền ngẫu nhiên", systemImage: "dice")
+                    }
                     ProfileField(title: "Tên thiết bị", placeholder: UIDevice.current.name, text: $display.deviceName)
                     ProfileField(title: "Tên dòng máy", placeholder: DeviceInfo.marketingName, text: $display.modelName)
                     ProfileField(title: "Tên iOS", placeholder: "iOS", text: $display.systemName)
