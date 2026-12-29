@@ -158,6 +158,8 @@ struct SettingsDisplay: Codable, Equatable {
     var modelName = ""
     var systemName = ""
     var systemVersion = ""
+    /// Bundle ID các app được áp dụng. Để optional nhằm đọc được file cấu hình bản cũ.
+    var apps: [String]?
 
     private static let folder = URL(fileURLWithPath: "/var/jb/var/mobile/Library/Preferences", isDirectory: true)
     /// Ghi ở cả hai nơi, phòng khi Cài đặt không đọc được thư mục jailbreak.
@@ -233,6 +235,100 @@ struct SettingsDisplay: Codable, Equatable {
     }
 }
 
+struct InstalledApp: Identifiable {
+    let id: String
+    let name: String
+
+    /// Danh sách app người dùng đã cài (chỉ đọc được ở bản .deb).
+    static func all() -> [InstalledApp] {
+        func call(_ object: NSObject, _ name: String) -> Any? {
+            let selector = NSSelectorFromString(name)
+            guard object.responds(to: selector) else { return nil }
+            return object.perform(selector)?.takeUnretainedValue()
+        }
+        let defaultWorkspace = NSSelectorFromString("defaultWorkspace")
+        guard let type = NSClassFromString("LSApplicationWorkspace") as? NSObject.Type,
+              type.responds(to: defaultWorkspace),
+              let workspace = type.perform(defaultWorkspace)?.takeUnretainedValue() as? NSObject,
+              let proxies = call(workspace, "allInstalledApplications") as? [NSObject] else { return [] }
+        return proxies.compactMap { proxy in
+            guard let id = call(proxy, "applicationIdentifier") as? String,
+                  !id.hasPrefix("com.apple."),
+                  id != Bundle.main.bundleIdentifier else { return nil }
+            return InstalledApp(id: id, name: call(proxy, "localizedName") as? String ?? id)
+        }
+        .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+}
+
+struct AppPickerView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Binding var selection: [String]?
+    @State private var installed: [InstalledApp] = []
+    @State private var newID = ""
+
+    private var rows: [InstalledApp] {
+        let known = Set(installed.map(\.id))
+        let extra = (selection ?? []).filter { !known.contains($0) }
+        return extra.map { InstalledApp(id: $0, name: $0) } + installed
+    }
+
+    private func isSelected(_ id: String) -> Binding<Bool> {
+        Binding(
+            get: { (selection ?? []).contains(id) },
+            set: { isOn in
+                var ids = (selection ?? []).filter { $0 != id }
+                if isOn { ids.append(id) }
+                selection = ids
+            }
+        )
+    }
+
+    private func addID() {
+        let id = newID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !id.isEmpty else { return }
+        isSelected(id).wrappedValue = true
+        newID = ""
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Thêm bằng bundle ID") {
+                    TextField("com.example.app", text: $newID)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    Button("Thêm", action: addID)
+                }
+                Section {
+                    ForEach(rows) { app in
+                        Toggle(isOn: isSelected(app.id)) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(app.name)
+                                Text(app.id)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("App đã cài")
+                } footer: {
+                    Text("App được chọn sẽ đọc thấy tên thiết bị, tên iOS và phiên bản bạn đã sửa. Đóng hẳn app đó rồi mở lại sau khi áp dụng.")
+                }
+            }
+            .navigationTitle("Chọn app")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Xong") { dismiss() }
+                }
+            }
+            .onAppear { installed = InstalledApp.all() }
+        }
+    }
+}
+
 /// Vendor UUID tùy chỉnh mà tweak trả về trong chính app này.
 enum VendorOverride {
     private static let file = URL(fileURLWithPath: "/var/jb/var/mobile/Library/Preferences/com.example.devicetool.plist")
@@ -301,6 +397,7 @@ struct ContentView: View {
     @State private var display = SettingsDisplay.load()
     @State private var vendorUUID = VendorOverride.load()
     @State private var tweakStatus = ""
+    @State private var showAppPicker = false
     @State private var displayMessage = ""
     @State private var showDisplayMessage = false
     @State private var profile = DeviceProfile.defaults
@@ -318,7 +415,7 @@ struct ContentView: View {
             try VendorOverride.save(uuid)
             deviceItems = DeviceInfo.items()
             SettingsDisplay.closeSettingsApp()
-            displayMessage = "Mở Cài đặt → Cài đặt chung → Giới thiệu để xem."
+            displayMessage = "Mở Cài đặt → Cài đặt chung → Giới thiệu để xem. App đã chọn: đóng hẳn rồi mở lại."
         } catch {
             displayMessage = "Không lưu được: \(error.localizedDescription)"
         }
@@ -367,7 +464,10 @@ struct ContentView: View {
                     ProfileField(title: "Phiên bản", placeholder: UIDevice.current.systemVersion, text: $display.systemVersion)
                     ProfileField(title: "Vendor UUID (chỉ trong app này)", placeholder: "Dùng UUID thật", text: $vendorUUID)
                         .textInputAutocapitalization(.characters)
-                    Button("Áp dụng vào Cài đặt", action: applyDisplay)
+                    Button("Chọn app khác được áp dụng (\(display.apps?.count ?? 0))") {
+                        showAppPicker = true
+                    }
+                    Button("Áp dụng", action: applyDisplay)
                     Button("Trả về thông tin thật", role: .destructive, action: resetDisplay)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Trạng thái tweak")
@@ -377,10 +477,10 @@ struct ContentView: View {
                             .font(.footnote)
                     }
                 } header: {
-                    Text("Sửa hiển thị trong Cài đặt")
+                    Text("Sửa thông tin hiển thị")
                 } footer: {
                     Text(SettingsDisplay.isSupported
-                         ? "Để trống ô nào thì ô đó giữ nguyên. Chỉ đổi chữ hiển thị trong trang Giới thiệu, không đổi dữ liệu của máy."
+                         ? "Để trống ô nào thì ô đó giữ nguyên. Tên dòng máy chỉ đổi trong Cài đặt; tên thiết bị, tên iOS và phiên bản đổi cả trong app bạn chọn. Dữ liệu gốc của máy giữ nguyên."
                          : "Cần cài bản .deb trên máy đã jailbreak để dùng phần này.")
                 }
                 .autocorrectionDisabled()
@@ -465,7 +565,10 @@ struct ContentView: View {
                     tweakStatus = SettingsDisplay.tweakStatus()
                 }
             }
-            .alert("Hiển thị trong Cài đặt", isPresented: $showDisplayMessage) {
+            .sheet(isPresented: $showAppPicker) {
+                AppPickerView(selection: $display.apps)
+            }
+            .alert("Thông tin hiển thị", isPresented: $showDisplayMessage) {
                 Button("OK", role: .cancel) { }
             } message: {
                 Text(displayMessage)
