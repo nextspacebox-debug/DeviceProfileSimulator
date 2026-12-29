@@ -20,6 +20,12 @@
 
 Tải file .deb trong **Releases**, mở bằng Sileo để cài. Trong app, điền mục **Sửa thông tin hiển thị** rồi bấm **Áp dụng**. Gỡ gói hoặc bấm **Trả về thông tin thật** là trở lại như cũ.
 
+## Tab Packages
+
+- Trên máy jailbreak (bản .deb): đọc package đã cài, bản cập nhật và repo thật từ dpkg/apt; tìm, lọc, xem chi tiết và gom vào queue.
+- Cài, cập nhật và gỡ mở qua Sileo; app chỉ đọc, không ghi vào cơ sở dữ liệu package.
+- Bản IPA: dùng danh sách mẫu và mô phỏng việc cài.
+
 ## Giới hạn
 
 - Bản IPA chỉ đọc thông tin máy và mô phỏng dữ liệu trong chính app.
