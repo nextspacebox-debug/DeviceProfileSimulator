@@ -160,28 +160,76 @@ struct SettingsDisplay: Codable, Equatable {
     var systemVersion = ""
 
     private static let folder = URL(fileURLWithPath: "/var/jb/var/mobile/Library/Preferences", isDirectory: true)
-    private static let file = folder.appendingPathComponent("com.binhgold.deviceprofile.display.plist")
+    /// Ghi ở cả hai nơi, phòng khi Cài đặt không đọc được thư mục jailbreak.
+    private static let files = [
+        folder.appendingPathComponent("com.binhgold.deviceprofile.display.plist"),
+        URL(fileURLWithPath: "/var/mobile/Library/Preferences/com.binhgold.deviceprofile.display.plist")
+    ]
 
     static var isSupported: Bool {
         FileManager.default.isWritableFile(atPath: folder.path)
     }
 
     static func load() -> SettingsDisplay {
-        guard let data = try? Data(contentsOf: file),
-              let saved = try? PropertyListDecoder().decode(SettingsDisplay.self, from: data) else {
-            return SettingsDisplay()
+        for file in files {
+            if let data = try? Data(contentsOf: file),
+               let saved = try? PropertyListDecoder().decode(SettingsDisplay.self, from: data) {
+                return saved
+            }
         }
-        return saved
+        return SettingsDisplay()
     }
 
     func save() throws {
-        try PropertyListEncoder().encode(self).write(to: Self.file, options: .atomic)
+        let data = try PropertyListEncoder().encode(self)
+        try data.write(to: Self.files[0], options: .atomic)
+        try? data.write(to: Self.files[1], options: .atomic)
     }
 
     static func reset() throws {
-        if FileManager.default.fileExists(atPath: file.path) {
+        for file in files where FileManager.default.fileExists(atPath: file.path) {
             try FileManager.default.removeItem(at: file)
         }
+    }
+
+    /// Đóng app Cài đặt để lần mở sau nạp lại thông tin.
+    static func closeSettingsApp() {
+        let arguments: [UnsafeMutablePointer<CChar>?] = [strdup("killall"), strdup("Preferences"), nil]
+        defer { arguments.forEach { free($0) } }
+        var pid: pid_t = 0
+        if posix_spawn(&pid, "/var/jb/usr/bin/killall", nil, nil, arguments, nil) == 0 {
+            var status: Int32 = 0
+            waitpid(pid, &status, 0)
+        }
+    }
+
+    /// Trạng thái do tweak ghi lại khi chạy trong Cài đặt.
+    static func tweakStatus() -> String {
+        func plist(_ path: String) -> [String: Any]? {
+            guard let data = FileManager.default.contents(atPath: path) else { return nil }
+            return (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any]
+        }
+        let name = "com.binhgold.deviceprofile.status.plist"
+        let candidates = [
+            plist("/var/jb/var/mobile/Library/Preferences/" + name),
+            plist("/var/mobile/Library/Preferences/" + name),
+            plist("/var/mobile/Library/Preferences/com.apple.Preferences.plist")?["DeviceProfileStatus"] as? [String: Any]
+        ]
+        let latest = candidates
+            .compactMap { $0 }
+            .max { ($0["updatedAt"] as? Date ?? .distantPast) < ($1["updatedAt"] as? Date ?? .distantPast) }
+        guard let latest, let date = latest["updatedAt"] as? Date else {
+            return "Tweak chưa chạy trong Cài đặt"
+        }
+        let config = latest["configFound"] as? Bool == true ? "có" : "không"
+        let about = latest["aboutOpened"] as? Bool == true ? "đã mở" : "chưa mở"
+        let changes = latest["changes"] as? Int ?? 0
+        return """
+        Tweak đã chạy lúc \(date.formatted(date: .omitted, time: .standard))
+        Đọc được cấu hình: \(config)
+        Trang Giới thiệu: \(about)
+        Số lần đổi chữ: \(changes)
+        """
     }
 }
 
@@ -252,6 +300,7 @@ struct ContentView: View {
     @State private var deviceItems: [DeviceInfo.Item] = []
     @State private var display = SettingsDisplay.load()
     @State private var vendorUUID = VendorOverride.load()
+    @State private var tweakStatus = ""
     @State private var displayMessage = ""
     @State private var showDisplayMessage = false
     @State private var profile = DeviceProfile.defaults
@@ -268,7 +317,8 @@ struct ContentView: View {
             try display.save()
             try VendorOverride.save(uuid)
             deviceItems = DeviceInfo.items()
-            displayMessage = "Đóng hẳn app Cài đặt rồi mở lại, vào Cài đặt chung → Giới thiệu để xem."
+            SettingsDisplay.closeSettingsApp()
+            displayMessage = "Mở Cài đặt → Cài đặt chung → Giới thiệu để xem."
         } catch {
             displayMessage = "Không lưu được: \(error.localizedDescription)"
         }
@@ -282,7 +332,8 @@ struct ContentView: View {
             try VendorOverride.save("")
             vendorUUID = ""
             deviceItems = DeviceInfo.items()
-            displayMessage = "Cài đặt sẽ hiện lại thông tin thật sau khi bạn đóng và mở lại."
+            SettingsDisplay.closeSettingsApp()
+            displayMessage = "Cài đặt sẽ hiện lại thông tin thật."
         } catch {
             displayMessage = "Không khôi phục được: \(error.localizedDescription)"
         }
@@ -318,6 +369,13 @@ struct ContentView: View {
                         .textInputAutocapitalization(.characters)
                     Button("Áp dụng vào Cài đặt", action: applyDisplay)
                     Button("Trả về thông tin thật", role: .destructive, action: resetDisplay)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Trạng thái tweak")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text(tweakStatus)
+                            .font(.footnote)
+                    }
                 } header: {
                     Text("Sửa hiển thị trong Cài đặt")
                 } footer: {
@@ -399,10 +457,12 @@ struct ContentView: View {
             .onAppear {
                 profile = selectedProfile
                 deviceItems = DeviceInfo.items()
+                tweakStatus = SettingsDisplay.tweakStatus()
             }
             .onChange(of: scenePhase) { phase in
                 if phase == .active {
                     deviceItems = DeviceInfo.items()
+                    tweakStatus = SettingsDisplay.tweakStatus()
                 }
             }
             .alert("Hiển thị trong Cài đặt", isPresented: $showDisplayMessage) {
