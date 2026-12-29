@@ -1,5 +1,6 @@
-// Nạp vào app Cài đặt: chỉ đổi chữ hiển thị trong trang Giới thiệu,
-// không ghi đè dữ liệu hệ thống. Xóa file cấu hình là trở lại như cũ.
+// - Trong Cài đặt: chỉ đổi chữ hiển thị ở trang Giới thiệu.
+// - Trong app Device Profile: trả về Vendor UUID lấy từ file cấu hình.
+// Không ghi đè dữ liệu hệ thống. Xóa file cấu hình là trở lại như cũ.
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
 #import <objc/message.h>
@@ -77,8 +78,33 @@ static void UpdateCell(UITableViewCell *cell) {
     }
 }
 
+static NSString *const kDeviceToolCfg =
+    @"/var/jb/var/mobile/Library/Preferences/com.example.devicetool.plist";
+
+static NSDictionary *DTLoadConfig(void) {
+    return [NSDictionary dictionaryWithContentsOfFile:kDeviceToolCfg] ?: @{};
+}
+
+static void HookVendorUUID(void) {
+    Hook(UIDevice.class, @selector(identifierForVendor), ^id(IMP original) {
+        return ^NSUUID *(UIDevice *self) {
+            NSString *raw = ConfigString(DTLoadConfig(), @"VendorUUID");
+            NSUUID *custom = raw ? [[NSUUID alloc] initWithUUIDString:raw] : nil;
+            return custom ?: ((NSUUID *(*)(id, SEL))original)(self, @selector(identifierForVendor));
+        };
+    });
+    NSDictionary *cfg = DTLoadConfig();
+    NSLog(@"[DeviceTool] bundle=%@ machine=%@ uuid=%@",
+          NSBundle.mainBundle.bundleIdentifier, cfg[@"Machine"], cfg[@"VendorUUID"]);
+}
+
 __attribute__((constructor)) static void Start(void) {
     @autoreleasepool {
+        if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.Preferences"]) {
+            HookVendorUUID();
+            return;
+        }
+
         ReloadConfig();
 
         Class list = objc_getClass("PSListController");
