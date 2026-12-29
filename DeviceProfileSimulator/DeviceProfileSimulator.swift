@@ -185,6 +185,39 @@ struct SettingsDisplay: Codable, Equatable {
     }
 }
 
+/// Vendor UUID tùy chỉnh mà tweak trả về trong chính app này.
+enum VendorOverride {
+    private static let file = URL(fileURLWithPath: "/var/jb/var/mobile/Library/Preferences/com.example.devicetool.plist")
+
+    struct InvalidUUID: LocalizedError {
+        var errorDescription: String? { "Vendor UUID không đúng định dạng." }
+    }
+
+    private static func config() -> [String: Any] {
+        guard let data = try? Data(contentsOf: file),
+              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) else { return [:] }
+        return plist as? [String: Any] ?? [:]
+    }
+
+    static func load() -> String {
+        config()["VendorUUID"] as? String ?? ""
+    }
+
+    static func validate(_ text: String) throws {
+        if !text.isEmpty && UUID(uuidString: text) == nil { throw InvalidUUID() }
+    }
+
+    static func save(_ text: String) throws {
+        try validate(text)
+        var values = config()
+        if text.isEmpty && values["VendorUUID"] == nil { return }
+        values["VendorUUID"] = text.isEmpty ? nil : text
+        values["Machine"] = DeviceInfo.machine
+        let data = try PropertyListSerialization.data(fromPropertyList: values, format: .xml, options: 0)
+        try data.write(to: file, options: .atomic)
+    }
+}
+
 @main
 struct DeviceProfileSimulatorApp: App {
     var body: some Scene {
@@ -218,6 +251,7 @@ struct ContentView: View {
     @AppStorage("selectedProfileID") private var selectedProfileID = DeviceProfile.currentDeviceID
     @State private var deviceItems: [DeviceInfo.Item] = []
     @State private var display = SettingsDisplay.load()
+    @State private var vendorUUID = VendorOverride.load()
     @State private var displayMessage = ""
     @State private var showDisplayMessage = false
     @State private var profile = DeviceProfile.defaults
@@ -229,7 +263,11 @@ struct ContentView: View {
 
     private func applyDisplay() {
         do {
+            let uuid = vendorUUID.trimmingCharacters(in: .whitespacesAndNewlines)
+            try VendorOverride.validate(uuid)
             try display.save()
+            try VendorOverride.save(uuid)
+            deviceItems = DeviceInfo.items()
             displayMessage = "Đóng hẳn app Cài đặt rồi mở lại, vào Cài đặt chung → Giới thiệu để xem."
         } catch {
             displayMessage = "Không lưu được: \(error.localizedDescription)"
@@ -241,6 +279,9 @@ struct ContentView: View {
         do {
             try SettingsDisplay.reset()
             display = SettingsDisplay()
+            try VendorOverride.save("")
+            vendorUUID = ""
+            deviceItems = DeviceInfo.items()
             displayMessage = "Cài đặt sẽ hiện lại thông tin thật sau khi bạn đóng và mở lại."
         } catch {
             displayMessage = "Không khôi phục được: \(error.localizedDescription)"
@@ -273,6 +314,8 @@ struct ContentView: View {
                     ProfileField(title: "Tên dòng máy", placeholder: DeviceInfo.marketingName, text: $display.modelName)
                     ProfileField(title: "Tên iOS", placeholder: "iOS", text: $display.systemName)
                     ProfileField(title: "Phiên bản", placeholder: UIDevice.current.systemVersion, text: $display.systemVersion)
+                    ProfileField(title: "Vendor UUID (chỉ trong app này)", placeholder: "Dùng UUID thật", text: $vendorUUID)
+                        .textInputAutocapitalization(.characters)
                     Button("Áp dụng vào Cài đặt", action: applyDisplay)
                     Button("Trả về thông tin thật", role: .destructive, action: resetDisplay)
                 } header: {
