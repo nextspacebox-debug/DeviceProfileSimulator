@@ -18,10 +18,11 @@
 
 ## Bản .deb cho máy jailbreak (Dopamine, rootless)
 
-Tải file .deb trong **Releases**, mở bằng Sileo để cài. Trong app, điền mục **Sửa hiển thị trong Cài đặt** rồi bấm **Áp dụng vào Cài đặt**; đóng hẳn app Cài đặt và mở lại. Gỡ gói hoặc bấm **Trả về thông tin thật** là trở lại như cũ.
+Tải file .deb trong **Releases**, mở bằng Sileo để cài. Trong app, điền mục **Sửa thông tin hiển thị** rồi bấm **Áp dụng**. Gỡ gói hoặc bấm **Trả về thông tin thật** là trở lại như cũ.
 
 ## Giới hạn
 
 - Bản IPA chỉ đọc thông tin máy và mô phỏng dữ liệu trong chính app.
 - Bản .deb chỉ đổi chữ hiển thị (tên thiết bị, tên dòng máy, tên và phiên bản iOS) trong Cài đặt → Giới thiệu. Không đổi số kiểu máy, số sê-ri, IMEI hay dữ liệu hệ thống.
 - Vendor UUID tùy chỉnh (khóa VendorUUID trong com.example.devicetool.plist) chỉ có tác dụng trong chính app này, không ảnh hưởng app khác.
+- Có thể chọn từng app để app đó đọc thấy tên thiết bị, tên iOS và phiên bản đã sửa (qua UIDevice). Dòng máy, mã máy và Vendor UUID không đổi trong app khác.
