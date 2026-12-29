@@ -53,8 +53,7 @@ cat > "$TWEAKS/SettingsDisplay.plist" <<'EOF'
 	<dict>
 		<key>Bundles</key>
 		<array>
-			<string>com.apple.Preferences</string>
-			<string>com.binhgold.deviceprofile</string>
+			<string>com.apple.UIKit</string>
 		</array>
 	</dict>
 </dict>
