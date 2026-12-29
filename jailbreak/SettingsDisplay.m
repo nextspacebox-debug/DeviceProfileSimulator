@@ -1,5 +1,6 @@
 // - Trong Cài đặt: chỉ đổi chữ hiển thị ở trang Giới thiệu.
 // - Trong app Device Profile: trả về Vendor UUID lấy từ file cấu hình.
+// - Trong app được chọn: đổi tên thiết bị, tên iOS và phiên bản đọc qua UIDevice.
 // Không ghi đè dữ liệu hệ thống. Xóa file cấu hình là trở lại như cũ.
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
@@ -38,12 +39,16 @@ static NSString *ConfigString(NSDictionary *config, NSString *key) {
     return ([value isKindOfClass:NSString.class] && [value length] > 0) ? value : nil;
 }
 
-static void ReloadConfig(void) {
-    NSDictionary *config = nil;
+static NSDictionary *DisplayConfig(void) {
     for (NSString *path in PreferencePaths(@"com.binhgold.deviceprofile.display.plist")) {
-        config = [NSDictionary dictionaryWithContentsOfFile:path];
-        if (config) break;
+        NSDictionary *config = [NSDictionary dictionaryWithContentsOfFile:path];
+        if (config) return config;
     }
+    return nil;
+}
+
+static void ReloadConfig(void) {
+    NSDictionary *config = DisplayConfig();
     gConfigFound = config != nil;
     NSMutableDictionary *map = [NSMutableDictionary dictionary];
     void (^add)(NSString *, NSString *) = ^(NSString *real, NSString *configKey) {
@@ -183,10 +188,32 @@ static void HookVendorUUID(void) {
           NSBundle.mainBundle.bundleIdentifier, cfg[@"Machine"], cfg[@"VendorUUID"]);
 }
 
+static void HookDeviceString(SEL selector, NSString *shown) {
+    if (!shown) return;
+    Hook(UIDevice.class, selector, ^id(IMP original) {
+        return ^NSString *(UIDevice *self) { return shown; };
+    });
+}
+
+// Chỉ chạy trong những app người dùng đã chọn.
+static void HookSelectedApp(NSString *bundleID) {
+    NSDictionary *config = DisplayConfig();
+    NSArray *apps = config[@"apps"];
+    if (![apps isKindOfClass:NSArray.class] || ![apps containsObject:bundleID]) return;
+    HookDeviceString(@selector(name), ConfigString(config, @"deviceName"));
+    HookDeviceString(@selector(systemName), ConfigString(config, @"systemName"));
+    HookDeviceString(@selector(systemVersion), ConfigString(config, @"systemVersion"));
+}
+
 __attribute__((constructor)) static void Start(void) {
     @autoreleasepool {
-        if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.Preferences"]) {
+        NSString *bundleID = NSBundle.mainBundle.bundleIdentifier;
+        if ([bundleID isEqualToString:@"com.binhgold.deviceprofile"]) {
             HookVendorUUID();
+            return;
+        }
+        if (![bundleID isEqualToString:@"com.apple.Preferences"]) {
+            if (bundleID && ![bundleID hasPrefix:@"com.apple."]) HookSelectedApp(bundleID);
             return;
         }
 
