@@ -24,3 +24,4 @@ Tải file .deb trong **Releases**, mở bằng Sileo để cài. Trong app, đi
 
 - Bản IPA chỉ đọc thông tin máy và mô phỏng dữ liệu trong chính app.
 - Bản .deb chỉ đổi chữ hiển thị (tên thiết bị, tên dòng máy, tên và phiên bản iOS) trong Cài đặt → Giới thiệu. Không đổi số kiểu máy, số sê-ri, IMEI hay dữ liệu hệ thống.
+- Vendor UUID tùy chỉnh (khóa VendorUUID trong com.example.devicetool.plist) chỉ có tác dụng trong chính app này, không ảnh hưởng app khác.
