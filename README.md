@@ -16,6 +16,11 @@
 2. Khi chạy xong, mở mục **Releases** và tải `DeviceProfileSimulator.ipa`.
 3. IPA chỉ được ký ad-hoc: cần ký lại bằng Apple ID/chứng chỉ của bạn, hoặc cài qua AppSync trên máy đã jailbreak. Yêu cầu iOS 16 trở lên.
 
-## Giới hạn an toàn
+## Bản .deb cho máy jailbreak (Dopamine, rootless)
 
-App này không thay đổi `UIDevice`, không can thiệp vào app khác và không giả mạo định danh hệ thống. Nó chỉ đọc thông tin máy qua API công khai và tạo dữ liệu mô phỏng để kiểm thử giao diện, logic và luồng xử lý trong chính app của bạn.
+Tải file .deb trong **Releases**, mở bằng Sileo để cài. Trong app, điền mục **Sửa hiển thị trong Cài đặt** rồi bấm **Áp dụng vào Cài đặt**; đóng hẳn app Cài đặt và mở lại. Gỡ gói hoặc bấm **Trả về thông tin thật** là trở lại như cũ.
+
+## Giới hạn
+
+- Bản IPA chỉ đọc thông tin máy và mô phỏng dữ liệu trong chính app.
+- Bản .deb chỉ đổi chữ hiển thị (tên thiết bị, tên dòng máy, tên và phiên bản iOS) trong Cài đặt → Giới thiệu. Không đổi số kiểu máy, số sê-ri, IMEI hay dữ liệu hệ thống.
