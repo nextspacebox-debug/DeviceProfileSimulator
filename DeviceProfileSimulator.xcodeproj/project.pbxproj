@@ -8,12 +8,16 @@
 
 /* Begin PBXBuildFile section */
 		A10000000000000000000001 /* DeviceProfileSimulator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000011 /* DeviceProfileSimulator.swift */; };
+		A10000000000000000000002 /* PackageStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000013 /* PackageStore.swift */; };
+		A10000000000000000000003 /* PackagesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000014 /* PackagesView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		A10000000000000000000010 /* DeviceProfileSimulator.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DeviceProfileSimulator.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000011 /* DeviceProfileSimulator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceProfileSimulator.swift; sourceTree = "<group>"; };
 		A10000000000000000000012 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A10000000000000000000013 /* PackageStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PackageStore.swift; sourceTree = "<group>"; };
+		A10000000000000000000014 /* PackagesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PackagesView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -39,6 +43,8 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000011 /* DeviceProfileSimulator.swift */,
+				A10000000000000000000013 /* PackageStore.swift */,
+				A10000000000000000000014 /* PackagesView.swift */,
 				A10000000000000000000012 /* Info.plist */,
 			);
 			path = DeviceProfileSimulator;
@@ -115,6 +121,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000001 /* DeviceProfileSimulator.swift in Sources */,
+				A10000000000000000000002 /* PackageStore.swift in Sources */,
+				A10000000000000000000003 /* PackagesView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
