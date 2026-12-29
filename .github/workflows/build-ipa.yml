@@ -7,6 +7,7 @@ on:
     paths:
       - "DeviceProfileSimulator/**"
       - "DeviceProfileSimulator.xcodeproj/**"
+      - "jailbreak/**"
       - ".github/workflows/build-ipa.yml"
 
 permissions:
@@ -40,11 +41,17 @@ jobs:
           unzip -t DeviceProfileSimulator.ipa
           shasum -a 256 DeviceProfileSimulator.ipa
 
+      - name: Build rootless deb
+        run: |
+          set -euo pipefail
+          command -v dpkg-deb || brew install dpkg
+          bash jailbreak/build-deb.sh Payload/DeviceProfileSimulator.app DeviceProfileSimulator-rootless.deb
+
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: >
-          gh release create "build-${{ github.run_number }}" DeviceProfileSimulator.ipa
+          gh release create "build-${{ github.run_number }}" DeviceProfileSimulator.ipa DeviceProfileSimulator-rootless.deb
           --target "${{ github.sha }}"
           --title "Device Profile Simulator (build ${{ github.run_number }})"
-          --notes "IPA ký ad-hoc, iOS 16 trở lên. Ký lại trước khi cài."
+          --notes "IPA ký ad-hoc, iOS 16 trở lên. Ký lại trước khi cài. File .deb dành cho Dopamine (rootless)."
