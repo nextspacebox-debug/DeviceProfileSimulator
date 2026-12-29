@@ -24,8 +24,24 @@ struct DeviceProfile: Identifiable, Codable, Equatable {
         DeviceProfile(id: "lab-b", name: "Lab iPhone B", systemVersion: "18.1", model: "iPhone", machine: "iPhone16,1", vendorUUID: "B0000000-0000-0000-0000-000000000002")
     ]
 
+    static let currentDeviceID = "current-device"
+
+    /// Hồ sơ lấy từ chính thiết bị đang chạy app.
+    @MainActor
+    static func current() -> DeviceProfile {
+        DeviceProfile(
+            id: currentDeviceID,
+            name: UIDevice.current.name,
+            systemVersion: UIDevice.current.systemVersion,
+            model: UIDevice.current.model,
+            machine: DeviceInfo.machine,
+            vendorUUID: UIDevice.current.identifierForVendor?.uuidString ?? ""
+        )
+    }
+
+    @MainActor
     static func profile(withID id: String) -> DeviceProfile {
-        testProfiles.first(where: { $0.id == id }) ?? defaults
+        testProfiles.first(where: { $0.id == id }) ?? current()
     }
 
     var json: String {
@@ -36,6 +52,98 @@ struct DeviceProfile: Identifiable, Codable, Equatable {
         }
         return text
     }
+}
+
+/// Đọc thông tin thật của thiết bị bằng API công khai của iOS.
+enum DeviceInfo {
+    struct Item: Identifiable {
+        let title: String
+        let value: String
+        var id: String { title }
+    }
+
+    static var machine: String {
+        #if targetEnvironment(simulator)
+        return ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? "Simulator"
+        #else
+        return sysctlString("hw.machine") ?? "Không rõ"
+        #endif
+    }
+
+    @MainActor
+    static func items() -> [Item] {
+        let device = UIDevice.current
+        device.isBatteryMonitoringEnabled = true
+        let screen = UIScreen.main.nativeBounds
+        let memory = ByteCountFormatter.string(fromByteCount: Int64(ProcessInfo.processInfo.physicalMemory), countStyle: .memory)
+
+        return [
+            Item(title: "Tên thiết bị", value: device.name),
+            Item(title: "Dòng máy", value: marketingNames[machine] ?? device.model),
+            Item(title: "Mã máy", value: machine),
+            Item(title: "Phiên bản", value: "\(device.systemName) \(device.systemVersion)"),
+            Item(title: "Số build", value: sysctlString("kern.osversion") ?? "Không rõ"),
+            Item(title: "Vendor UUID", value: device.identifierForVendor?.uuidString ?? "Không rõ"),
+            Item(title: "Pin", value: batteryText(device)),
+            Item(title: "Bộ nhớ", value: storageText()),
+            Item(title: "RAM", value: memory),
+            Item(title: "Màn hình", value: "\(Int(screen.width)) × \(Int(screen.height))"),
+            Item(title: "Ngôn ngữ", value: Locale.preferredLanguages.first ?? "Không rõ"),
+            Item(title: "Múi giờ", value: TimeZone.current.identifier)
+        ]
+    }
+
+    private static func sysctlString(_ key: String) -> String? {
+        var size = 0
+        guard sysctlbyname(key, nil, &size, nil, 0) == 0, size > 0 else { return nil }
+        var buffer = [CChar](repeating: 0, count: size)
+        guard sysctlbyname(key, &buffer, &size, nil, 0) == 0 else { return nil }
+        return String(cString: buffer)
+    }
+
+    @MainActor
+    private static func batteryText(_ device: UIDevice) -> String {
+        guard device.batteryLevel >= 0 else { return "Không rõ" }
+        let percent = "\(Int((device.batteryLevel * 100).rounded()))%"
+        switch device.batteryState {
+        case .charging: return percent + " (đang sạc)"
+        case .full: return percent + " (đầy)"
+        default: return percent
+        }
+    }
+
+    private static func storageText() -> String {
+        let home = URL(fileURLWithPath: NSHomeDirectory())
+        guard let values = try? home.resourceValues(forKeys: [.volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey]),
+              let total = values.volumeTotalCapacity,
+              let free = values.volumeAvailableCapacityForImportantUsage else { return "Không rõ" }
+        let freeText = ByteCountFormatter.string(fromByteCount: free, countStyle: .file)
+        let totalText = ByteCountFormatter.string(fromByteCount: Int64(total), countStyle: .file)
+        return "Trống \(freeText) / \(totalText)"
+    }
+
+    private static let marketingNames: [String: String] = [
+        "iPhone10,1": "iPhone 8", "iPhone10,4": "iPhone 8",
+        "iPhone10,2": "iPhone 8 Plus", "iPhone10,5": "iPhone 8 Plus",
+        "iPhone10,3": "iPhone X", "iPhone10,6": "iPhone X",
+        "iPhone11,2": "iPhone XS", "iPhone11,4": "iPhone XS Max",
+        "iPhone11,6": "iPhone XS Max", "iPhone11,8": "iPhone XR",
+        "iPhone12,1": "iPhone 11", "iPhone12,3": "iPhone 11 Pro",
+        "iPhone12,5": "iPhone 11 Pro Max", "iPhone12,8": "iPhone SE (thế hệ 2)",
+        "iPhone13,1": "iPhone 12 mini", "iPhone13,2": "iPhone 12",
+        "iPhone13,3": "iPhone 12 Pro", "iPhone13,4": "iPhone 12 Pro Max",
+        "iPhone14,2": "iPhone 13 Pro", "iPhone14,3": "iPhone 13 Pro Max",
+        "iPhone14,4": "iPhone 13 mini", "iPhone14,5": "iPhone 13",
+        "iPhone14,6": "iPhone SE (thế hệ 3)", "iPhone14,7": "iPhone 14",
+        "iPhone14,8": "iPhone 14 Plus", "iPhone15,2": "iPhone 14 Pro",
+        "iPhone15,3": "iPhone 14 Pro Max", "iPhone15,4": "iPhone 15",
+        "iPhone15,5": "iPhone 15 Plus", "iPhone16,1": "iPhone 15 Pro",
+        "iPhone16,2": "iPhone 15 Pro Max", "iPhone17,1": "iPhone 16 Pro",
+        "iPhone17,2": "iPhone 16 Pro Max", "iPhone17,3": "iPhone 16",
+        "iPhone17,4": "iPhone 16 Plus", "iPhone17,5": "iPhone 16e",
+        "iPhone18,1": "iPhone 17 Pro", "iPhone18,2": "iPhone 17 Pro Max",
+        "iPhone18,3": "iPhone 17", "iPhone18,4": "iPhone Air"
+    ]
 }
 
 @main
@@ -63,8 +171,11 @@ private struct ProfileField: View {
     }
 }
 
+@MainActor
 struct ContentView: View {
-    @AppStorage("selectedProfileID") private var selectedProfileID = DeviceProfile.defaults.id
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("selectedProfileID") private var selectedProfileID = DeviceProfile.currentDeviceID
+    @State private var deviceItems: [DeviceInfo.Item] = []
     @State private var profile = DeviceProfile.defaults
     @State private var showSavedMessage = false
 
@@ -76,7 +187,25 @@ struct ContentView: View {
         NavigationStack {
             Form {
                 Section {
+                    ForEach(deviceItems) { item in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.title)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(item.value)
+                                .textSelection(.enabled)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                } header: {
+                    Text("Thông tin máy này")
+                } footer: {
+                    Text("Đọc trực tiếp từ iPhone đang cài app. Từ iOS 16, hệ thống chỉ trả về tên chung như “iPhone” thay cho tên bạn đặt.")
+                }
+
+                Section {
                     Picker("Hồ sơ thử nghiệm", selection: $selectedProfileID) {
+                        Text("Máy này").tag(DeviceProfile.currentDeviceID)
                         ForEach(DeviceProfile.testProfiles) { item in
                             Text(item.name).tag(item.id)
                         }
@@ -144,6 +273,12 @@ struct ContentView: View {
             }
             .onAppear {
                 profile = selectedProfile
+                deviceItems = DeviceInfo.items()
+            }
+            .onChange(of: scenePhase) { phase in
+                if phase == .active {
+                    deviceItems = DeviceInfo.items()
+                }
             }
             .alert("Đã sao chép", isPresented: $showSavedMessage) {
                 Button("OK", role: .cancel) { }
