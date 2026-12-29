@@ -46,5 +46,5 @@ jobs:
         run: >
           gh release create "build-${{ github.run_number }}" DeviceProfileSimulator.ipa
           --target "${{ github.sha }}"
-          --title "Device Profile Simulator 1.0 (build ${{ github.run_number }})"
+          --title "Device Profile Simulator (build ${{ github.run_number }})"
           --notes "IPA ký ad-hoc, iOS 16 trở lên. Ký lại trước khi cài."
