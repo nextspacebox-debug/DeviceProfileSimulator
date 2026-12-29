@@ -413,7 +413,7 @@ enum VendorOverride {
 struct DeviceProfileSimulatorApp: App {
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            RootView()
         }
     }
 }
@@ -445,6 +445,7 @@ struct ContentView: View {
     @State private var vendorUUID = VendorOverride.load()
     @State private var tweakStatus = ""
     @State private var showAppPicker = false
+    @State private var didLoadProfile = false
     @State private var displayMessage = ""
     @State private var showDisplayMessage = false
     @State private var profile = DeviceProfile.defaults
@@ -607,7 +608,11 @@ struct ContentView: View {
                 }
             }
             .onAppear {
-                profile = selectedProfile
+                // Giữ nội dung đang sửa khi chuyển qua lại giữa các tab.
+                if !didLoadProfile {
+                    profile = selectedProfile
+                    didLoadProfile = true
+                }
                 deviceItems = DeviceInfo.items()
                 tweakStatus = SettingsDisplay.tweakStatus()
             }
