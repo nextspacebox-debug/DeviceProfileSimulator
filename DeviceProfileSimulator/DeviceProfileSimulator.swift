@@ -71,6 +71,11 @@ enum DeviceInfo {
     }
 
     @MainActor
+    static var marketingName: String {
+        marketingNames[machine] ?? UIDevice.current.model
+    }
+
+    @MainActor
     static func items() -> [Item] {
         let device = UIDevice.current
         device.isBatteryMonitoringEnabled = true
@@ -79,7 +84,7 @@ enum DeviceInfo {
 
         return [
             Item(title: "Tên thiết bị", value: device.name),
-            Item(title: "Dòng máy", value: marketingNames[machine] ?? device.model),
+            Item(title: "Dòng máy", value: marketingName),
             Item(title: "Mã máy", value: machine),
             Item(title: "Phiên bản", value: "\(device.systemName) \(device.systemVersion)"),
             Item(title: "Số build", value: sysctlString("kern.osversion") ?? "Không rõ"),
@@ -146,6 +151,40 @@ enum DeviceInfo {
     ]
 }
 
+/// Nội dung hiển thị thay thế trong Cài đặt → Giới thiệu. Ô trống nghĩa là giữ nguyên.
+/// Chỉ có tác dụng với bản .deb, nơi tweak đi kèm đọc file này.
+struct SettingsDisplay: Codable, Equatable {
+    var deviceName = ""
+    var modelName = ""
+    var systemName = ""
+    var systemVersion = ""
+
+    private static let folder = URL(fileURLWithPath: "/var/jb/var/mobile/Library/Preferences", isDirectory: true)
+    private static let file = folder.appendingPathComponent("com.binhgold.deviceprofile.display.plist")
+
+    static var isSupported: Bool {
+        FileManager.default.isWritableFile(atPath: folder.path)
+    }
+
+    static func load() -> SettingsDisplay {
+        guard let data = try? Data(contentsOf: file),
+              let saved = try? PropertyListDecoder().decode(SettingsDisplay.self, from: data) else {
+            return SettingsDisplay()
+        }
+        return saved
+    }
+
+    func save() throws {
+        try PropertyListEncoder().encode(self).write(to: Self.file, options: .atomic)
+    }
+
+    static func reset() throws {
+        if FileManager.default.fileExists(atPath: file.path) {
+            try FileManager.default.removeItem(at: file)
+        }
+    }
+}
+
 @main
 struct DeviceProfileSimulatorApp: App {
     var body: some Scene {
@@ -158,6 +197,7 @@ struct DeviceProfileSimulatorApp: App {
 /// Ô nhập có nhãn luôn hiển thị, kể cả khi đã có nội dung.
 private struct ProfileField: View {
     let title: String
+    var placeholder: String?
     @Binding var text: String
 
     var body: some View {
@@ -166,7 +206,8 @@ private struct ProfileField: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            TextField(title, text: $text)
+            TextField(placeholder ?? title, text: $text)
+                .accessibilityLabel(title)
         }
     }
 }
@@ -176,11 +217,35 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("selectedProfileID") private var selectedProfileID = DeviceProfile.currentDeviceID
     @State private var deviceItems: [DeviceInfo.Item] = []
+    @State private var display = SettingsDisplay.load()
+    @State private var displayMessage = ""
+    @State private var showDisplayMessage = false
     @State private var profile = DeviceProfile.defaults
     @State private var showSavedMessage = false
 
     private var selectedProfile: DeviceProfile {
         DeviceProfile.profile(withID: selectedProfileID)
+    }
+
+    private func applyDisplay() {
+        do {
+            try display.save()
+            displayMessage = "Đóng hẳn app Cài đặt rồi mở lại, vào Cài đặt chung → Giới thiệu để xem."
+        } catch {
+            displayMessage = "Không lưu được: \(error.localizedDescription)"
+        }
+        showDisplayMessage = true
+    }
+
+    private func resetDisplay() {
+        do {
+            try SettingsDisplay.reset()
+            display = SettingsDisplay()
+            displayMessage = "Cài đặt sẽ hiện lại thông tin thật sau khi bạn đóng và mở lại."
+        } catch {
+            displayMessage = "Không khôi phục được: \(error.localizedDescription)"
+        }
+        showDisplayMessage = true
     }
 
     var body: some View {
@@ -202,6 +267,23 @@ struct ContentView: View {
                 } footer: {
                     Text("Đọc trực tiếp từ iPhone đang cài app. Từ iOS 16, hệ thống chỉ trả về tên chung như “iPhone” thay cho tên bạn đặt.")
                 }
+
+                Section {
+                    ProfileField(title: "Tên thiết bị", placeholder: UIDevice.current.name, text: $display.deviceName)
+                    ProfileField(title: "Tên dòng máy", placeholder: DeviceInfo.marketingName, text: $display.modelName)
+                    ProfileField(title: "Tên iOS", placeholder: "iOS", text: $display.systemName)
+                    ProfileField(title: "Phiên bản", placeholder: UIDevice.current.systemVersion, text: $display.systemVersion)
+                    Button("Áp dụng vào Cài đặt", action: applyDisplay)
+                    Button("Trả về thông tin thật", role: .destructive, action: resetDisplay)
+                } header: {
+                    Text("Sửa hiển thị trong Cài đặt")
+                } footer: {
+                    Text(SettingsDisplay.isSupported
+                         ? "Để trống ô nào thì ô đó giữ nguyên. Chỉ đổi chữ hiển thị trong trang Giới thiệu, không đổi dữ liệu của máy."
+                         : "Cần cài bản .deb trên máy đã jailbreak để dùng phần này.")
+                }
+                .autocorrectionDisabled()
+                .disabled(!SettingsDisplay.isSupported)
 
                 Section {
                     Picker("Hồ sơ thử nghiệm", selection: $selectedProfileID) {
@@ -260,7 +342,7 @@ struct ContentView: View {
                     }
                     .foregroundStyle(.red)
                 } footer: {
-                    Text("Ứng dụng không thay đổi định danh iPhone, không hook tiến trình khác và không vượt cơ chế bảo mật.")
+                    Text("Ứng dụng không thay đổi định danh thật của iPhone.")
                 }
             }
             .navigationTitle("Device Profile")
@@ -279,6 +361,11 @@ struct ContentView: View {
                 if phase == .active {
                     deviceItems = DeviceInfo.items()
                 }
+            }
+            .alert("Hiển thị trong Cài đặt", isPresented: $showDisplayMessage) {
+                Button("OK", role: .cancel) { }
+            } message: {
+                Text(displayMessage)
             }
             .alert("Đã sao chép", isPresented: $showSavedMessage) {
                 Button("OK", role: .cancel) { }
