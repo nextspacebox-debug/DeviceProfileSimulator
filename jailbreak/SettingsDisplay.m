@@ -6,9 +6,17 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 
-static NSString *const kConfigPath =
-    @"/var/jb/var/mobile/Library/Preferences/com.binhgold.deviceprofile.display.plist";
+static NSArray<NSString *> *PreferencePaths(NSString *name) {
+    return @[
+        [@"/var/jb/var/mobile/Library/Preferences/" stringByAppendingString:name],
+        [@"/var/mobile/Library/Preferences/" stringByAppendingString:name]
+    ];
+}
 
+static NSDictionary<NSString *, NSString *> *gByIdentifier; // mã dòng -> giá trị hiển thị
+static BOOL gConfigFound;
+static BOOL gAboutOpened;
+static NSUInteger gChanges;
 static NSDictionary<NSString *, NSString *> *gReplacements; // giá trị thật -> giá trị hiển thị
 static NSString *gSystemName;
 static NSString *gRealVersion;
@@ -31,7 +39,12 @@ static NSString *ConfigString(NSDictionary *config, NSString *key) {
 }
 
 static void ReloadConfig(void) {
-    NSDictionary *config = [NSDictionary dictionaryWithContentsOfFile:kConfigPath];
+    NSDictionary *config = nil;
+    for (NSString *path in PreferencePaths(@"com.binhgold.deviceprofile.display.plist")) {
+        config = [NSDictionary dictionaryWithContentsOfFile:path];
+        if (config) break;
+    }
+    gConfigFound = config != nil;
     NSMutableDictionary *map = [NSMutableDictionary dictionary];
     void (^add)(NSString *, NSString *) = ^(NSString *real, NSString *configKey) {
         NSString *shown = ConfigString(config, configKey);
@@ -45,6 +58,30 @@ static void ReloadConfig(void) {
     add(gRealVersion, @"systemVersion");
     gReplacements = map;
     gSystemName = ConfigString(config, @"systemName");
+
+    NSMutableDictionary *byIdentifier = [NSMutableDictionary dictionary];
+    byIdentifier[@"ProductModelName"] = ConfigString(config, @"modelName");
+    byIdentifier[@"ProductVersion"] = ConfigString(config, @"systemVersion");
+    byIdentifier[@"SW_VERSION_SPECIFIER"] = ConfigString(config, @"systemVersion");
+    gByIdentifier = byIdentifier;
+}
+
+// Ghi trạng thái để app Device Profile hiển thị. Không ghi giá trị nào của máy.
+static void WriteStatus(void) {
+    NSDictionary *status = @{
+        @"updatedAt": NSDate.date,
+        @"configFound": @(gConfigFound),
+        @"aboutOpened": @(gAboutOpened),
+        @"changes": @(gChanges)
+    };
+    BOOL saved = NO;
+    for (NSString *path in PreferencePaths(@"com.binhgold.deviceprofile.status.plist")) {
+        saved = [status writeToFile:path atomically:YES] || saved;
+    }
+    if (!saved) {
+        [NSUserDefaults.standardUserDefaults setObject:status forKey:@"DeviceProfileStatus"];
+    }
+    NSLog(@"[DeviceProfile] config=%d about=%d changes=%lu", gConfigFound, gAboutOpened, (unsigned long)gChanges);
 }
 
 static BOOL IsAboutPage(id object) {
@@ -65,17 +102,65 @@ static void Hook(Class cls, SEL selector, id (^makeBlock)(IMP original)) {
     }
 }
 
-static void UpdateCell(UITableViewCell *cell) {
-    NSString *text = cell.detailTextLabel.text;
-    if (text.length == 0) return;
-    NSString *shownVersion = gReplacements[gRealVersion] ?: gRealVersion;
-    BOOL isVersionRow = [text isEqualToString:gRealVersion] || [text isEqualToString:shownVersion];
-    NSString *shown = Replace(text);
-    if (![shown isEqualToString:text]) cell.detailTextLabel.text = shown;
-    NSString *title = cell.textLabel.text;
-    if (isVersionRow && gSystemName && [title containsString:@"iOS"]) {
-        cell.textLabel.text = [title stringByReplacingOccurrencesOfString:@"iOS" withString:gSystemName];
+static void CollectLabels(UIView *view, NSMutableArray<UILabel *> *labels) {
+    for (UIView *child in view.subviews) {
+        if ([child isKindOfClass:UILabel.class]) [labels addObject:(UILabel *)child];
+        CollectLabels(child, labels);
     }
+}
+
+static NSString *RowIdentifier(UITableViewCell *cell) {
+    SEL specifierSelector = NSSelectorFromString(@"specifier");
+    SEL identifierSelector = NSSelectorFromString(@"identifier");
+    if (![cell respondsToSelector:specifierSelector]) return nil;
+    id specifier = ((id (*)(id, SEL))objc_msgSend)(cell, specifierSelector);
+    if (![specifier respondsToSelector:identifierSelector]) return nil;
+    id identifier = ((id (*)(id, SEL))objc_msgSend)(specifier, identifierSelector);
+    return [identifier isKindOfClass:NSString.class] ? identifier : nil;
+}
+
+static void SetText(UILabel *label, NSString *text, UITableViewCell *cell) {
+    if (text.length == 0 || [label.text isEqualToString:text]) return;
+    label.text = text;
+    gChanges++;
+    [cell setNeedsLayout];
+}
+
+static void UpdateCell(UITableViewCell *cell) {
+    if (!cell) return;
+    NSString *identifier = RowIdentifier(cell);
+    NSString *shownVersion = gReplacements[gRealVersion] ?: gRealVersion;
+    BOOL isVersionRow = [identifier isEqualToString:@"SW_VERSION_SPECIFIER"] ||
+                        [identifier isEqualToString:@"ProductVersion"];
+
+    NSMutableArray<UILabel *> *labels = [NSMutableArray array];
+    CollectLabels(cell, labels);
+    for (UILabel *label in labels) {
+        if (label == cell.textLabel || label.text.length == 0) continue;
+        if ([label.text isEqualToString:gRealVersion] || [label.text isEqualToString:shownVersion]) {
+            isVersionRow = YES;
+        }
+        SetText(label, Replace(label.text), cell);
+    }
+
+    NSString *byIdentifier = identifier ? gByIdentifier[identifier] : nil;
+    if (byIdentifier && cell.detailTextLabel.text.length > 0) {
+        SetText(cell.detailTextLabel, byIdentifier, cell);
+    }
+
+    // Chỉ thay khi tiêu đề chưa có tên mới, vì tên mới có thể chứa chữ "iOS".
+    NSString *title = cell.textLabel.text;
+    if (isVersionRow && gSystemName && ![title containsString:gSystemName] && [title containsString:@"iOS"]) {
+        SetText(cell.textLabel, [title stringByReplacingOccurrencesOfString:@"iOS" withString:gSystemName], cell);
+    }
+}
+
+static void UpdateVisibleCells(id controller) {
+    SEL tableSelector = NSSelectorFromString(@"table");
+    if (![controller respondsToSelector:tableSelector]) return;
+    id table = ((id (*)(id, SEL))objc_msgSend)(controller, tableSelector);
+    if (![table isKindOfClass:UITableView.class]) return;
+    for (UITableViewCell *cell in ((UITableView *)table).visibleCells) UpdateCell(cell);
 }
 
 static NSString *const kDeviceToolCfg =
@@ -106,12 +191,37 @@ __attribute__((constructor)) static void Start(void) {
         }
 
         ReloadConfig();
+        WriteStatus();
 
         Class list = objc_getClass("PSListController");
         Hook(list, @selector(viewWillAppear:), ^id(IMP original) {
             return ^(UIViewController *self, BOOL animated) {
                 if (IsAboutPage(self)) ReloadConfig();
                 ((void (*)(id, SEL, BOOL))original)(self, @selector(viewWillAppear:), animated);
+            };
+        });
+
+        // iOS nạp một số dòng sau khi trang đã hiện, nên cập nhật lại sau mỗi lần sắp xếp.
+        Hook(list, @selector(viewDidLayoutSubviews), ^id(IMP original) {
+            return ^(UIViewController *self) {
+                ((void (*)(id, SEL))original)(self, @selector(viewDidLayoutSubviews));
+                if (IsAboutPage(self)) UpdateVisibleCells(self);
+            };
+        });
+
+        Hook(list, @selector(viewDidAppear:), ^id(IMP original) {
+            return ^(UIViewController *self, BOOL animated) {
+                ((void (*)(id, SEL, BOOL))original)(self, @selector(viewDidAppear:), animated);
+                if (!IsAboutPage(self)) return;
+                gAboutOpened = YES;
+                UpdateVisibleCells(self);
+                WriteStatus();
+                __weak UIViewController *weakSelf = self;
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                    if (!weakSelf) return;
+                    UpdateVisibleCells(weakSelf);
+                    WriteStatus();
+                });
             };
         });
 
