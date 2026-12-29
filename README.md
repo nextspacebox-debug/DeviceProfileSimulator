@@ -1,6 +1,6 @@
 # Device Profile Simulator — iPhone
 
-Ứng dụng SwiftUI mô phỏng hồ sơ thiết bị bên trong chính app. Người dùng có thể chọn profile mẫu, chỉnh các trường và sao chép JSON để dùng trong test.
+Ứng dụng SwiftUI mô phỏng hồ sơ thiết bị bên trong chính app. App đọc thông tin của chính iPhone đang cài và dùng làm profile mặc định. Người dùng có thể chọn profile mẫu, chỉnh các trường và sao chép JSON để dùng trong test.
 
 ## Mở bằng Xcode
 
@@ -18,4 +18,4 @@
 
 ## Giới hạn an toàn
 
-App này không thay đổi `UIDevice`, không can thiệp vào app khác và không giả mạo định danh hệ thống. Nó chỉ tạo dữ liệu mô phỏng để kiểm thử giao diện, logic và luồng xử lý trong chính app của bạn.
+App này không thay đổi `UIDevice`, không can thiệp vào app khác và không giả mạo định danh hệ thống. Nó chỉ đọc thông tin máy qua API công khai và tạo dữ liệu mô phỏng để kiểm thử giao diện, logic và luồng xử lý trong chính app của bạn.
